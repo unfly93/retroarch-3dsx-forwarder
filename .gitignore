@@ -1,0 +1,5 @@
+build/
+*.cia
+*.elf
+*.bnr
+*.icn
