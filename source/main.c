@@ -141,7 +141,7 @@ static bool find_first_core_3dsx(const char *dir_path, char *out, size_t out_sz)
 
 static bool resolve_target_3dsx(char *out, size_t out_sz)
 {
-   /* 1. 优先读 Salamander 配置，直接一步进上次使用的核心 */
+   /* 1. 优先读 Salamander 配置，一步直达上次使用的核心 */
    if (read_libretro_path_from_cfg("sdmc:/retroarch/retroarch-salamander.cfg", out, out_sz))
       return true;
    /* 2. 次选读主配置 libretro_path */
@@ -218,8 +218,10 @@ static u64 read_hbldr_tid(void)
    return tid;
 }
 
+/* 仅在发生错误时才初始化 GPU，正常跳转完全跳过图形子系统 */
 static void halt_error(const char *step, Result rc, const char *detail)
 {
+   gfxInitDefault();
    consoleInit(GFX_TOP, NULL);
    printf("RetroArch 3DSX Forwarder Error\n");
    printf("==============================\n\n");
@@ -239,6 +241,7 @@ static void halt_error(const char *step, Result rc, const char *detail)
       gfxSwapBuffers();
       gspWaitForVBlank();
    }
+   gfxExit();
 }
 
 int main(int argc, char **argv)
@@ -246,7 +249,8 @@ int main(int argc, char **argv)
    (void)argc;
    (void)argv;
 
-   gfxInitDefault();
+   /* New 3DS 启动即开启 804MHz + L2，加速读盘与跳转准备 */
+   osSetSpeedupEnable(true);
 
    u64 tid = read_hbldr_tid();
    FS_MediaType media = MEDIATYPE_SD;
@@ -262,7 +266,6 @@ int main(int argc, char **argv)
       {
          amExit();
          halt_error("HBL Host Title not installed", 0xD8A083FA, "Install hbl_host_modern.cia");
-         gfxExit();
          return 0;
       }
       amExit();
@@ -272,7 +275,6 @@ int main(int argc, char **argv)
    if (!resolve_target_3dsx(target_full, sizeof(target_full)))
    {
       halt_error("No RetroArch .3dsx core found", 0, "Check sdmc:/retroarch/cores/*.3dsx");
-      gfxExit();
       return 0;
    }
 
@@ -282,7 +284,6 @@ int main(int argc, char **argv)
    if (R_FAILED(rc))
    {
       halt_error("svcConnectToPort(hb:ldr)", rc, target_full);
-      gfxExit();
       return 0;
    }
 
@@ -295,12 +296,9 @@ int main(int argc, char **argv)
    if (R_FAILED(rc))
    {
       halt_error("HBLDR_SetTarget / SetArgv", rc, target_full);
-      gfxExit();
       return 0;
    }
 
-   osSetSpeedupEnable(false);
    aptSetChainloader(tid, media);
-   gfxExit();
    return 0;
 }
